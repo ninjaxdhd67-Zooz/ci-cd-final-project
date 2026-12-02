@@ -41,7 +41,7 @@ spec:
         #!/bin/sh
         set -eu
         git clone -- "$GIT_URL" checkout
-        git -C checkout checkout --detach "$GIT_REVISION"
+        git -c safe.directory="$PWD/checkout" -C checkout checkout --detach "$GIT_REVISION"
 ---
 apiVersion: tekton.dev/v1
 kind: Task
