@@ -61,6 +61,7 @@ spec:
         #!/bin/sh
         set -eu
         npm ci
+        sha256sum package.json package-lock.json > node_modules/.tekton-install-checksums
         npm run lint
 ---
 apiVersion: tekton.dev/v1
@@ -80,7 +81,12 @@ spec:
       script: |
         #!/bin/sh
         set -eu
-        npm ci
+        if [ -x node_modules/.bin/jest ] &&
+          sha256sum -c node_modules/.tekton-install-checksums >/dev/null 2>&1; then
+          echo "Using dependencies installed by the ESLint task"
+        else
+          npm ci
+        fi
         npm test -- --ci --runInBand
 ---
 apiVersion: tekton.dev/v1
