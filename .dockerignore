@@ -1,0 +1,5 @@
+.git
+.github
+.tekton
+node_modules
+coverage

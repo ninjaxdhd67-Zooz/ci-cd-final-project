@@ -1,0 +1,82 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: oc-pipelines-oc-final
+spec:
+  params:
+    - name: source-url
+      type: string
+    - name: source-revision
+      type: string
+      default: main
+    - name: image
+      type: string
+      description: Full image reference with a tag in the project registry.
+  workspaces:
+    - name: output
+  tasks:
+    - name: cleanup
+      taskRef:
+        name: cleanup
+      workspaces:
+        - name: source
+          workspace: output
+
+    - name: git-clone
+      runAfter: [cleanup]
+      taskRef:
+        name: git-clone
+      params:
+        - name: url
+          value: $(params.source-url)
+        - name: revision
+          value: $(params.source-revision)
+      workspaces:
+        - name: source
+          workspace: output
+
+    - name: eslint
+      runAfter: [git-clone]
+      taskRef:
+        name: eslint
+      workspaces:
+        - name: source
+          workspace: output
+
+    - name: jest-test
+      runAfter: [eslint]
+      taskRef:
+        name: jest-test
+      workspaces:
+        - name: source
+          workspace: output
+
+    - name: buildah
+      runAfter: [jest-test]
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: buildah
+          - name: namespace
+            value: openshift-pipelines
+      params:
+        - name: IMAGE
+          value: $(params.image)
+      workspaces:
+        - name: source
+          workspace: output
+          subPath: checkout
+
+    - name: deploy
+      runAfter: [buildah]
+      taskRef:
+        name: openshift-client
+      params:
+        - name: image
+          value: $(params.image)@$(tasks.buildah.results.IMAGE_DIGEST)
+      workspaces:
+        - name: source
+          workspace: output

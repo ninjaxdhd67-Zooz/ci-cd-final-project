@@ -1,0 +1,109 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: cleanup
+spec:
+  workspaces:
+    - name: source
+  steps:
+    - name: remove-previous-checkout
+      image: docker.io/library/alpine:3.22
+      workingDir: $(workspaces.source.path)
+      script: |
+        #!/bin/sh
+        set -eu
+        rm -rf -- ./checkout
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: git-clone
+spec:
+  params:
+    - name: url
+      type: string
+    - name: revision
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: checkout
+      image: docker.io/alpine/git:latest
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: GIT_URL
+          value: $(params.url)
+        - name: GIT_REVISION
+          value: $(params.revision)
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/bin/sh
+        set -eu
+        git clone -- "$GIT_URL" checkout
+        git -C checkout checkout --detach "$GIT_REVISION"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: eslint
+spec:
+  workspaces:
+    - name: source
+  steps:
+    - name: lint-with-eslint
+      image: docker.io/library/node:20-alpine
+      workingDir: $(workspaces.source.path)/checkout
+      env:
+        - name: NPM_CONFIG_CACHE
+          value: /tmp/npm-cache
+      script: |
+        #!/bin/sh
+        set -eu
+        npm ci
+        npm run lint
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: jest-test
+spec:
+  workspaces:
+    - name: source
+  steps:
+    - name: run-unit-tests-with-jest
+      image: docker.io/library/node:20-alpine
+      workingDir: $(workspaces.source.path)/checkout
+      env:
+        - name: NPM_CONFIG_CACHE
+          value: /tmp/npm-cache
+      script: |
+        #!/bin/sh
+        set -eu
+        npm ci
+        npm test -- --ci --runInBand
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: openshift-client
+spec:
+  params:
+    - name: image
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: deploy-and-wait
+      image: registry.redhat.io/openshift4/ose-cli:latest
+      workingDir: $(workspaces.source.path)/checkout
+      env:
+        - name: APP_IMAGE
+          value: $(params.image)
+      script: |
+        #!/bin/bash
+        set -euo pipefail
+        oc set image --local -f .tekton/deployment.yml counter-service="$APP_IMAGE" -o yaml |
+          oc apply -f -
+        oc apply -f .tekton/service.yml
+        oc rollout status deployment/counter-service --timeout=180s
